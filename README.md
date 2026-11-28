@@ -1,133 +1,62 @@
-````md
-# 📰 AI News Automation Workflow (n8n + Gemini)
+# AI News Automation Workflow (n8n + Gemini)
 
-An automated AI-powered news aggregation workflow built using **n8n**, **Google Gemini**, and **Gmail**.
-
-This workflow automatically collects the latest AI and tech news from multiple RSS feeds, processes the content using **Google Gemini AI**, and sends summarized updates directly to your email.
+An importable **n8n (v1.x+)** workflow that fetches AI & tech RSS feeds on a daily schedule, deduplicates previously processed items, summarizes new articles with **Google Gemini**, validates the summary output, and sends a digest via **Gmail** (with optional dry-run mode and failure alerting).
 
 ---
 
-## 🚀 Features
-
-✅ Daily scheduled execution  
-✅ Fetches news from multiple RSS sources  
-✅ Merges and processes news automatically  
-✅ AI-powered summarization using Gemini  
-✅ Automatic Gmail delivery  
-
----
-
-## 🛠️ Workflow Architecture
+## Workflow Architecture
 
 ```text
-Schedule Trigger
-        ↓
-RSS Feed (AI Business)
-        ↓
-RSS Feed (TechCrunch)
-        ↓
-Merge News Data
-        ↓
-Aggregate Content
-        ↓
-Google Gemini AI
-        ↓
-Email Notification (Gmail)
-````
+Schedule Trigger (10:00 daily)
+   ├── RSS Read (AI Business: https://aibusiness.com/rss.xml)
+   └── RSS Read (TechCrunch: https://techcrunch.com/feed/)
+           ↓
+       Merge Feeds
+           ↓
+Deduplicate & Normalize Items ($getWorkflowStaticData)
+           ↓
+   Aggregate New Articles
+           ↓
+Summarize with Gemini (Google Gemini Chat Model)
+           ↓
+  Validate Summary Output
+           ↓
+IF Live Delivery ($env.DRY_RUN !== 'true')
+   ├── true  → Send Digest (Gmail)
+   └── false → Dry Run Output Only
+
+Error Trigger → Send Failure Alert (Gmail)
+```
 
 ---
 
-## 📌 Technologies Used
+## Quick Start (Import into n8n)
 
-* **n8n** – Workflow Automation
-* **Google Gemini API** – AI Processing
-* **Gmail API** – Email Automation
-* **RSS Feeds** – News Collection
-
----
-
-## ⚙️ Workflow Overview
-
-### 1. Schedule Trigger
-
-Automatically starts the workflow every day.
-
-### 2. RSS Feed Reader
-
-Fetches latest AI and tech news from:
-
-* AI Business RSS Feed
-* TechCrunch RSS Feed
-
-### 3. Merge & Aggregate
-
-Combines all collected news into one structured flow.
-
-### 4. Gemini AI Processing
-
-Processes and summarizes the fetched content using **Google Gemini**.
-
-### 5. Email Delivery
-
-Sends the generated news summary directly to Gmail.
+1. Open your **n8n** instance (tested for **n8n v1.x+** using `executionOrder: "v1"`).
+2. Import [`ai-news-digest-workflow.json`](ai-news-digest-workflow.json).
+3. Configure credentials inside n8n (placeholder IDs are used in the repo export):
+   - **Google Gemini (`googlePalmApi`)** on `Google Gemini Chat Model`
+   - **Gmail OAuth2 (`gmailOAuth2`)** on `Send Digest (Gmail)` and `Send Failure Alert (Gmail)`
+4. Set environment variables in n8n:
+   - `DIGEST_RECIPIENT_EMAIL` — target email address for daily digests
+   - `ALERT_EMAIL` *(optional)* — recipient for workflow error notifications (defaults to `DIGEST_RECIPIENT_EMAIL`)
+   - `DRY_RUN=true` *(optional)* — validates RSS + Gemini summarization without sending Gmail messages
+5. Run a manual execution with `DRY_RUN=true`, inspect the output (see [`example-digest.md`](example-digest.md)), then activate the workflow.
 
 ---
 
-## 🔧 Setup Guide
+## Reliability & Security Notes
 
-### Prerequisites
+- **Sanitized Export:** Personal email addresses, webhook IDs, instance IDs, and account credential IDs have been removed from the workflow JSON.
+- **Persistent Deduplication:** `Deduplicate & Normalize Items` stores the last 500 seen article GUIDs/links in n8n workflow static data (`$getWorkflowStaticData('global')`) so repeated runs do not re-send old items.
+- **Output Validation & Alerts:** Empty/invalid Gemini summaries fail fast and trigger the `Error Trigger` failure notification path.
 
-Make sure you have:
+---
 
-* n8n installed
-* Google Gemini API Key
-* Gmail OAuth configured
+## Validation
 
-### Installation
-
-Clone the repository:
+Run the workflow JSON and sanitization tests locally:
 
 ```bash
-git clone https://github.com/your-username/your-repo-name.git
-```
-
-Open **n8n** and:
-
-1. Import the workflow JSON file
-2. Configure Gemini credentials
-3. Configure Gmail OAuth
-4. Activate the workflow
-
----
-
-## 📧 Use Cases
-
-* Daily AI News Updates
-* Tech Monitoring
-* Automated Research
-* Productivity Automation
-
----
-
-## 🔮 Future Improvements
-
-* Add more RSS feeds
-* Better AI prompts
-* Telegram/WhatsApp notifications
-* Save summaries to Notion or Google Sheets
-* Personalized filtering
-
----
-
-## 👨‍💻 Author
-
-**Kishore**
-
-GitHub: https://github.com/svrkishore-glitch
-
----
-
-⭐ If you found this useful, give this repository a star!
-
-```
+python -m unittest discover -s tests -v
 ```

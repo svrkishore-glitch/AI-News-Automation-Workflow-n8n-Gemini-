@@ -1,0 +1,231 @@
+{
+  "name": "AI News Daily Digest (Sanitized)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [-240, 0],
+      "id": "node-schedule-trigger",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://aibusiness.com/rss.xml",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [20, 120],
+      "id": "node-rss-ai-business",
+      "name": "RSS Read (AI Business)"
+    },
+    {
+      "parameters": {
+        "url": "https://techcrunch.com/feed/",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [20, -120],
+      "id": "node-rss-techcrunch",
+      "name": "RSS Read (TechCrunch)"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [260, 0],
+      "id": "node-merge-feeds",
+      "name": "Merge Feeds"
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst seen = Array.isArray(staticData.seenLinks) ? staticData.seenLinks : [];\nconst seenSet = new Set(seen);\nconst fresh = [];\n\nfor (const item of $input.all()) {\n  const d = item.json || {};\n  const key = String(d.guid || d.link || d.title || '').trim();\n  if (!key || seenSet.has(key)) continue;\n  seenSet.add(key);\n  fresh.push({\n    json: {\n      title: String(d.title || 'Untitled').trim(),\n      link: String(d.link || '').trim(),\n      pubDate: String(d.pubDate || d.isoDate || '').trim(),\n      snippet: String(d.contentSnippet || d.content || '').replace(/<[^>]+>/g, ' ').slice(0, 400).trim()\n    }\n  });\n}\n\nstaticData.seenLinks = [...seenSet].slice(-500);\nreturn fresh;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0],
+      "id": "node-deduplicate",
+      "name": "Deduplicate & Normalize Items"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [700, 0],
+      "id": "node-aggregate",
+      "name": "Aggregate New Articles"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Summarize these new AI & tech RSS items into a crisp daily digest with bullet points, key takeaways, and source links. Only include facts present in the articles:\n\n{{ JSON.stringify($json.data, null, 2) }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.8,
+      "position": [920, 0],
+      "id": "node-gemini-chain",
+      "name": "Summarize with Gemini"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [920, 220],
+      "id": "node-gemini-model",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "REPLACE_WITH_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn items.map((item) => {\n  const text = String(item.json?.text || '').trim();\n  if (!text || text.length < 20) {\n    throw new Error('Gemini returned an empty or invalid summary.');\n  }\n  const isDryRun = String($env.DRY_RUN || 'false').toLowerCase() === 'true';\n  return {\n    json: {\n      digest: text,\n      dryRun: isDryRun,\n      generatedAt: new Date().toISOString()\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1140, 0],
+      "id": "node-validate-output",
+      "name": "Validate Summary Output"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.dryRun }}",
+              "value2": false
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1360, 0],
+      "id": "node-check-dry-run",
+      "name": "IF Live Delivery (Not Dry Run)"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $env.DIGEST_RECIPIENT_EMAIL || 'recipient@example.com' }}",
+        "subject": "=AI & Tech Daily Digest — {{ $now.format('yyyy-MM-dd') }}",
+        "message": "={{ $json.digest }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1600, -80],
+      "id": "node-gmail-send",
+      "name": "Send Digest (Gmail)",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1600, 120],
+      "id": "node-dry-run-noop",
+      "name": "Dry Run Output Only"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [920, 420],
+      "id": "node-error-trigger",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $env.ALERT_EMAIL || $env.DIGEST_RECIPIENT_EMAIL || 'alerts@example.com' }}",
+        "subject": "=[ALERT] AI News Workflow Failed",
+        "message": "=Workflow execution failed.\nNode: {{ $json.execution?.lastNodeExecuted || 'unknown' }}\nError: {{ $json.execution?.error?.message || 'See n8n execution log' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1160, 420],
+      "id": "node-failure-notify",
+      "name": "Send Failure Alert (Gmail)",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail OAuth2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          { "node": "RSS Read (AI Business)", "type": "main", "index": 0 },
+          { "node": "RSS Read (TechCrunch)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "RSS Read (AI Business)": {
+      "main": [[{ "node": "Merge Feeds", "type": "main", "index": 1 }]]
+    },
+    "RSS Read (TechCrunch)": {
+      "main": [[{ "node": "Merge Feeds", "type": "main", "index": 0 }]]
+    },
+    "Merge Feeds": {
+      "main": [[{ "node": "Deduplicate & Normalize Items", "type": "main", "index": 0 }]]
+    },
+    "Deduplicate & Normalize Items": {
+      "main": [[{ "node": "Aggregate New Articles", "type": "main", "index": 0 }]]
+    },
+    "Aggregate New Articles": {
+      "main": [[{ "node": "Summarize with Gemini", "type": "main", "index": 0 }]]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [[{ "node": "Summarize with Gemini", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Summarize with Gemini": {
+      "main": [[{ "node": "Validate Summary Output", "type": "main", "index": 0 }]]
+    },
+    "Validate Summary Output": {
+      "main": [[{ "node": "IF Live Delivery (Not Dry Run)", "type": "main", "index": 0 }]]
+    },
+    "IF Live Delivery (Not Dry Run)": {
+      "main": [
+        [{ "node": "Send Digest (Gmail)", "type": "main", "index": 0 }],
+        [{ "node": "Dry Run Output Only", "type": "main", "index": 0 }]
+      ]
+    },
+    "Error Trigger": {
+      "main": [[{ "node": "Send Failure Alert (Gmail)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "tags": []
+}
